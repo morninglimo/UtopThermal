@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thermal Dynamics - 散热与压制力分析平台</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        /* =========================================
+           1. 核心色彩与基础规范 (Apple 风格)
+           ========================================= */
+        :root {
+            --bg-color: #000000;
+            --card-bg: rgba(255, 255, 255, 0.08);
+            --text-main: #f5f5f7;
+            --text-muted: #86868b;
+            --accent-color: #0a84ff; 
+            --warning-color: #ff9f0a; 
+            --success-color: #30d158; 
+            --danger-color: #ff453a;
+            --cold-color: #32ade6;
+        }
+        
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px 20px;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        h1 {
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            margin-bottom: 20px;
+        }
+
+        /* =========================================
+           2. 顶部双模态拨片开关
+           ========================================= */
+        .segmented-control {
+            display: flex;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 4px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .seg-btn {
+            flex: 1;
+            text-align: center;
+            padding: 8px 0;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            cursor: pointer;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+        
+        .seg-btn.active {
+            background: #48484a;
+            color: var(--text-main);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+
+        /* =========================================
+           3. 全局栅格布局
+           ========================================= */
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            max-width: 1000px;
+            width: 100%;
+            position: relative;
+        }
+
+        /* =========================================
+           4. 卡片核心样式与磁吸动画
+           ========================================= */
+        .card {
+            background: var(--card-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-radius: 18px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+            position: relative; 
+            z-index: 1;
+        }
+
+        .compact-card {
+            padding: 12px 20px;
+            height: 120px;
+        }
+
+        /* 磁吸共振动画 (仅恒温模式生效) */
+        .dashboard.is-balanced .tc2-card {
+            transform: translateX(12px) scale(1.02);
+            border-color: rgba(48, 209, 88, 0.5);
+            box-shadow: 20px 0 30px -10px rgba(48, 209, 88, 0.15);
+            z-index: 5;
+        }
+        
+        .dashboard.is-balanced .tc1-card {
+            transform: translateX(-12px) scale(1.02);
+            border-color: rgba(48, 209, 88, 0.5);
+            box-shadow: -20px 0 30px -10px rgba(48, 209, 88, 0.15);
+            z-index: 5;
+        }
+
+        /* =========================================
+           5. 卡片内部排版体系
+           ========================================= */
+        .card-title {
+            font-size: 13px;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+            transition: color 0.5s ease;
+        }
+        
+        .card-subtitle {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-bottom: 3px;
+        }
+
+        .card-value {
+            font-size: 36px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums; 
+            transition: color 0.5s ease;
+        }
+
+        .unit {
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        .elec-main-val {
+            font-size: 34px;
+            font-weight: 700;
+            margin-bottom: 5px;
+        }
+        
+        .elec-details {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            gap: 4px;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 8px;
+        }
+        
+        .elec-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+        
+        .elec-val {
+            font-weight: 600;
+            font-size: 15px;
+            color: #d1d1d6;
+        }
+
+        /* =========================================
+           6. 恒功率模式专属：功率设定组件
+           ========================================= */
+        .power-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 6px;
+            width: 100%;
+            margin-top: 0px;
+        }
+        
+        /* 缩小的快捷按钮 */
+        .pwr-btn {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: var(--text-main);
+            border-radius: 6px;
+            padding: 5px 0;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .pwr-btn:hover {
+            background: rgba(255,255,255,0.1);
+        }
+        
+        .pwr-btn.active {
+            background: var(--danger-color);
+            border-color: var(--danger-color);
+            color: #fff;
+            box-shadow: 0 2px 8px rgba(255, 69, 58, 0.3);
+        }
+
+        /* 无极滑动条 */
+        .slider-container {
+            width: 100%;
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-bottom: 5px;
+            padding: 0 2px;
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+
+        input[type=range]:focus {
+            outline: none;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: rgba(255,255,255,0.1);
+            border-radius: 3px;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: var(--text-main);
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+
+        /* =========================================
+           7. 底部大卡片
+           ========================================= */
+        .power-card {
+            grid-column: span 3; 
+            padding: 20px;
+            background: linear-gradient(145deg, rgba(10,132,255,0.06) 0%, rgba(0,0,0,0) 100%);
+            border: 1px solid rgba(10,132,255,0.2);
+            transition: all 0.5s ease;
+        }
+
+        .inst-power {
+            position: absolute;
+            bottom: 12px;
+            right: 20px;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.4);
+            font-variant-numeric: tabular-nums;
+        }
+        
+        .theory-note {
+            position: absolute;
+            bottom: 12px;
+            left: 20px;
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.3);
+        }
+
+        .chart-card {
+            grid-column: span 3;
+            height: 200px; 
+            padding: 10px;
+            background: rgba(255,255,255,0.02);
+        }
+
+        /* =========================================
+           8. 动作控制区
+           ========================================= */
+        .action-bar {
+            display: flex;
+            gap: 15px;
+            margin-top: 25px;
+        }
+
+        .btn-connect {
+            background-color: var(--text-main);
+            color: var(--bg-color);
+            border: none;
+            padding: 12px 30px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 25px;
+            cursor: pointer;
+        }
+
+        .btn-action {
+            background-color: transparent;
+            color: var(--text-main);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 12px 25px;
+            font-size: 14px;
+            font-weight: 500;
+            border-radius: 25px;
+            cursor: pointer;
+            opacity: 0.5;
+            pointer-events: none; 
+            transition: all 0.3s;
+        }
+        
+        .btn-action.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        
+        .btn-action.active:hover {
+            background-color: rgba(255,255,255,0.1);
+        }
+        
+        /* 工业级底部日志 */
+        #log-bar {
+            margin-top: 15px;
+            color: #636366;
+            font-size: 11px;
+            font-family: 'SF Mono', Consolas, monospace;
+        }
+        
+        .log-highlight {
+            color: #8e8e93;
+        }
+
+        .mode-temp-only, .mode-pwr-only {
+            transition: opacity 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Thermal Dynamics 散热分析平台</h1>
+
+    <div class="segmented-control">
+        <div class="seg-btn active" id="mode-tab-temp">制冷量测定 (恒温)</div>
+        <div class="seg-btn" id="mode-tab-power">压制力分析 (恒功率)</div>
+    </div>
+
+    <div class="dashboard" id="main-dashboard">
+        
+        <div class="card compact-card tc2-card" id="card-tc2">
+            <div class="card-title" id="title-tc2" style="color: var(--accent-color);">环境温度 (TC2)</div>
+            <div class="card-subtitle">高精度模拟采样</div>
+            <div class="card-value" id="val-temp2">24.10 <span class="unit">°C</span></div>
+        </div>
+
+        <div class="card compact-card tc1-card" id="card-mid">
+            <div class="mode-temp-only" style="width: 100%; text-align: center;">
+                <div class="card-title" id="title-tc1" style="color: var(--warning-color);">压制温度 (TC1)</div>
+                <div class="card-subtitle" id="val-target-hint">设定目标: 未锁定</div>
+                <div class="card-value" id="val-temp1">-- <span class="unit">°C</span></div>
+            </div>
+            
+            <div class="mode-pwr-only" style="display: none; width: 100%; padding: 0 10px; box-sizing: border-box;">
+                <div class="card-title" style="color: var(--danger-color); text-align: center; margin-bottom: 8px;">模拟芯片负载功率</div>
+                
+                <div class="power-grid">
+                    <button class="pwr-btn" onclick="setTargetPowerFromBtn(5, this)">5W</button>
+                    <button class="pwr-btn" onclick="setTargetPowerFromBtn(10, this)">10W</button>
+                    <button class="pwr-btn" onclick="setTargetPowerFromBtn(15, this)">15W</button>
+                    <button class="pwr-btn" onclick="setTargetPowerFromBtn(20, this)">20W</button>
+                </div>
+                
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>0W</span>
+                        <span id="slider-val-display" style="color: var(--text-main); font-weight: bold;">-- W</span>
+                        <span>40W</span>
+                    </div>
+                    <input type="range" id="power-slider" min="0" max="40" step="0.5" value="0">
+                </div>
+            </div>
+        </div>
+        
+        <div class="card compact-card" style="justify-content: flex-start;" id="card-right">
+            <div class="mode-temp-only" style="width: 100%; text-align: center;">
+                <div class="card-title" style="color: var(--text-muted);">PWM 占空比</div>
+                <div class="elec-main-val" id="val-pwm">-- <span class="unit">%</span></div>
+                <div class="elec-details">
+                    <div class="elec-row">
+                        <span>分配电压</span>
+                        <span class="elec-val" id="val-volt">-- <span class="unit-small">V</span></span>
+                    </div>
+                    <div class="elec-row">
+                        <span>实时电流</span>
+                        <span class="elec-val" id="val-curr">-- <span class="unit-small">A</span></span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mode-pwr-only" style="display: none; width: 100%; text-align: center;">
+                <div class="card-title" style="color: var(--warning-color); margin-top: 5px;">实时压制温度 (TC1)</div>
+                <div class="card-subtitle" id="val-pwr-status-hint">底层软件PID接管中</div>
+                <div class="card-value" id="val-temp1-pwr" style="margin-top: 8px;">-- <span class="unit">°C</span></div>
+            </div>
+        </div>
+
+        <div class="card power-card" id="power-card-box">
+            <div class="card-title" id="power-title" style="color: var(--text-muted);">稳态平均负载功率 (30秒动态均值)</div>
+            
+            <div class="card-value" id="val-main-result" style="color: var(--text-main);">--</div>
+            
+            <div class="theory-note" id="theory-note-text">* 恒温验证：当压制温度 = 环境温度时，负载功率即为绝对制冷量。</div>
+            <div class="inst-power" id="val-inst-power">瞬时: -- W</div>
+        </div>
+
+        <div class="card chart-card" id="chart-box"></div>
+    </div>
+
+    <div class="action-bar">
+        <button class="btn-connect" id="connectBtn">连接串口设备</button>
+        <button class="btn-action" id="mainActionBtn">锁定当前环境为目标温度</button>
+    </div>
+    
+    <div id="log-bar">
+        SYS_STATUS: <span class="log-highlight" id="sys-status">AWAITING</span> | 
+        POLLING: <span class="log-highlight">20Hz</span> | 
+        MODE: <span class="log-highlight" id="sys-mode-text">TEMP_CTRL</span> |
+        QUEUE: <span class="log-highlight" id="sys-queue-status">IDLE</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // 核心全局变量声明
+        // ==========================================
+        let currentAppMode = 'TEMP'; 
+        
+        let port, reader, writer;
+        let askInterval;             
+        let isSendingCmd = false;    
+        
+        // 【核心修复】工业级指令队列，防止串口竞态冲突
+        let commandQueue = [];
+        
+        function queueCommand(cmdString) {
+            commandQueue.push(cmdString);
+            document.getElementById('sys-queue-status').innerText = `PENDING(${commandQueue.length})`;
+        }
+        
+        let currentPwmPercent = 0.0;
+        let currentVoltage = 0.0;
+        let currentAmpere = 0.0;  
+        
+        // 渲染与滤波变量
+        let finalDisplayPower = null;
+        let finalDisplayDeltaT = null; 
+        let smoothedTc1ForChart = null; 
+        
+        // 恒温模式状态变量
+        let currentTargetTemp = null; 
+        let tempStopwatchStart = null; 
+        let isTempBalanced = false; 
+        let tempModePowerHistory = [];
+        
+        // 恒功率模式状态变量 
+        let currentTargetPower = 0; 
+        let currentSoftwareDutyPercent = 0; 
+        let isPowerBalanced = false;
+        let pwrStopwatchStart = null;
+        let pwrMinDeltaT = null;
+        let pwrMaxDeltaT = null;
+
+        // ==========================================
+        // 1. 模拟环境温度波动 (24.0 ~ 24.2)
+        // ==========================================
+        let currentEnvTemp = 24.10;
+        setInterval(() => {
+            let delta = (Math.random() - 0.5) * 0.04; 
+            currentEnvTemp += delta;
+            if (currentEnvTemp < 24.00) currentEnvTemp = 24.00;
+            if (currentEnvTemp > 24.20) currentEnvTemp = 24.20;
+            
+            document.getElementById('val-temp2').innerHTML = `${currentEnvTemp.toFixed(2)} <span class="unit">°C</span>`;
+            
+            let tc1Str = document.getElementById('val-temp1').innerText;
+            if (!tc1Str.includes('--')) {
+                let currentTc1 = parseFloat(tc1Str);
+                if (currentAppMode === 'TEMP') checkTempBalance(currentTc1);
+                else checkPowerBalance(currentTc1);
+            }
+        }, 3000); 
+
+        // ==========================================
+        // 2. 顶栏模式切换逻辑
+        // ==========================================
+        document.getElementById('mode-tab-temp').addEventListener('click', async () => switchMode('TEMP'));
+        document.getElementById('mode-tab-power').addEventListener('click', async () => switchMode('POWER'));
+
+        async function switchMode(mode) {
+            if(mode === currentAppMode) return;
+            currentAppMode = mode;
+            
+            document.getElementById('mode-tab-temp').classList.toggle('active', mode === 'TEMP');
+            document.getElementById('mode-tab-power').classList.toggle('active', mode === 'POWER');
+            
+            document.querySelectorAll('.mode-temp-only').forEach(el => el.style.display = mode === 'TEMP' ? 'block' : 'none');
+            document.querySelectorAll('.mode-pwr-only').forEach(el => el.style.display = mode === 'POWER' ? 'block' : 'none');
+            
+            document.getElementById('sys-mode-text').innerText = mode === 'TEMP' ? 'TEMP_CTRL' : 'POWER_CTRL';
+            
+            // 彻底重置所有历史状态和秒表
+            finalDisplayPower = null; 
+            finalDisplayDeltaT = null;
+            smoothedTc1ForChart = null;
+            
+            currentTargetTemp = null; 
+            tempStopwatchStart = null; 
+            isTempBalanced = false;
+            
+            currentTargetPower = 0;
+            pwrStopwatchStart = null;
+            pwrMinDeltaT = null;
+            pwrMaxDeltaT = null;
+            isPowerBalanced = false;
+            
+            // 【核心修复】重置软件 PID 的累计占空比！防止切回恒功率时继承之前的负载
+            currentSoftwareDutyPercent = 0;
+            
+            document.getElementById('main-dashboard').classList.remove('is-balanced');
+            document.querySelectorAll('.pwr-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('power-slider').value = 0;
+            document.getElementById('slider-val-display').innerText = "-- W";
+            
+            let actionBtn = document.getElementById('mainActionBtn');
+            let box = document.getElementById('power-card-box');
+            
+            if(mode === 'TEMP') {
+                actionBtn.innerText = "锁定当前环境为目标温度";
+                actionBtn.style.display = "block"; 
+                
+                document.getElementById('theory-note-text').innerText = "* 恒温验证：当压制温度 = 环境温度时，负载功率即为绝对制冷量。";
+                document.getElementById('power-title').innerText = "稳态平均负载功率 (30秒动态均值)";
+                document.getElementById('val-main-result').innerHTML = `-- <span class="unit">W</span>`;
+                box.style.background = "linear-gradient(145deg, rgba(10,132,255,0.06) 0%, rgba(0,0,0,0) 100%)";
+                
+                if(writer) {
+                    // 安全切回：先归零PWM负荷，再交出控制权给硬件PID (且改为只制热 MODE=2)
+                    queueCommand("TC1:PWMDUTY=0@\r\n");
+                    queueCommand("TC1:MODE=2@\r\n");
+                }
+            } else {
+                actionBtn.style.display = "none"; 
+                
+                document.getElementById('theory-note-text').innerText = "* 压制能力验证：同负载下温差越小（负数代表低于室温），散热器性能越强。";
+                document.getElementById('power-title').innerText = "负载温度与环境温差 (TC1 - TC2)";
+                document.getElementById('val-main-result').innerHTML = `-- <span class="unit">°C</span>`;
+                box.style.background = "linear-gradient(145deg, rgba(10,132,255,0.06) 0%, rgba(0,0,0,0) 100%)";
+                
+                if(writer) {
+                    // 安全切换：接管控制权，并先归零占空比，等待用户滑动条输入
+                    queueCommand("TC1:MODE=3@\r\n");
+                    queueCommand("TC1:PWMDUTY=0@\r\n");
+                }
+            }
+            
+            timeData = []; 
+            targetData = []; 
+            realData = [];
+            myChart.setOption({ series: [{ data: [] }, { data: [] }] });
+        }
+
+        // ==========================================
+        // 3. 恒功率模式：重置秒表与功率设定
+        // ==========================================
+        function setTargetPowerFromBtn(w, btnElement) {
+            document.querySelectorAll('.pwr-btn').forEach(b => b.classList.remove('active'));
+            if(btnElement) btnElement.classList.add('active');
+            
+            document.getElementById('power-slider').value = w;
+            document.getElementById('slider-val-display').innerText = `${w.toFixed(1)} W`;
+            
+            currentTargetPower = w;
+            resetPowerStopwatch();
+        }
+        
+        document.getElementById('power-slider').addEventListener('input', (e) => {
+            let w = parseFloat(e.target.value);
+            document.getElementById('slider-val-display').innerText = `${w.toFixed(1)} W`;
+            document.querySelectorAll('.pwr-btn').forEach(b => b.classList.remove('active'));
+            
+            currentTargetPower = w;
+            resetPowerStopwatch();
+        });
+
+        function resetPowerStopwatch() {
+            pwrStopwatchStart = null; 
+            pwrMinDeltaT = null;
+            pwrMaxDeltaT = null;
+            isPowerBalanced = false;
+            finalDisplayDeltaT = null; 
+        }
+
+        // ==========================================
+        // 4. 初始化 ECharts 动态图表 (全模态上帝视角)
+        // ==========================================
+        const myChart = echarts.init(document.getElementById('chart-box'));
+        const chartOption = {
+            animation: false,
+            legend: { 
+                show: true, 
+                data: ['环境温度', '实时压制温度'], 
+                textStyle: { color: '#86868b', fontSize: 11 }, 
+                top: 0 
+            },
+            grid: { left: '3%', right: '3%', bottom: '10%', top: '22%', containLabel: true },
+            xAxis: { 
+                type: 'category', 
+                boundaryGap: false, 
+                data: [], 
+                axisLabel: { show: false }, 
+                splitLine: { show: false } 
+            },
+            yAxis: { 
+                type: 'value', 
+                scale: true, 
+                axisLabel: { color: '#636366', fontSize: 10 }, 
+                splitLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.05)' } },
+                axisLine: { show: false }
+            },
+            series: [
+                { 
+                    name: '环境温度', 
+                    type: 'line', 
+                    showSymbol: false, 
+                    lineStyle: { width: 1.5, color: '#0a84ff', type: 'solid' }, 
+                    data: [] 
+                },
+                { 
+                    name: '实时压制温度', 
+                    type: 'line', 
+                    smooth: true, 
+                    showSymbol: false, 
+                    lineStyle: { width: 2.5, color: '#ff9f0a' }, 
+                    data: [] 
+                }
+            ]
+        };
+        myChart.setOption(chartOption);
+
+        let timeData = [], targetData = [], realData = [];
+        
+        setInterval(() => {
+            let tc1Str = document.getElementById('val-temp1').innerText;
+            if (tc1Str.includes('--')) return;
+            let currentRaw = parseFloat(tc1Str);
+            
+            // 一阶低通滤波，熨平锯齿
+            if (smoothedTc1ForChart === null) smoothedTc1ForChart = currentRaw;
+            smoothedTc1ForChart += 0.15 * (currentRaw - smoothedTc1ForChart);
+            
+            timeData.push(new Date().toLocaleTimeString());
+            
+            let referenceLineVal = null;
+            if (currentAppMode === 'TEMP') {
+                referenceLineVal = currentTargetTemp !== null ? currentTargetTemp : currentEnvTemp;
+            } else {
+                referenceLineVal = currentEnvTemp;
+            }
+            
+            targetData.push(referenceLineVal.toFixed(2)); 
+            realData.push(smoothedTc1ForChart.toFixed(2));
+            
+            if (timeData.length > 150) { 
+                timeData.shift(); targetData.shift(); realData.shift(); 
+            }
+            
+            // 上帝视角：Y轴动态对称映射
+            let diff = Math.abs(smoothedTc1ForChart - referenceLineVal);
+            let margin = Math.max(diff * 1.5, 1.0); 
+            
+            let dynamicInterval = 0.2;
+            if (margin > 3) dynamicInterval = 0.5;
+            if (margin > 8) dynamicInterval = 1.0;
+            if (margin > 15) dynamicInterval = 2.0;
+
+            let yAxisConfig = { 
+                scale: true, 
+                min: (referenceLineVal - margin).toFixed(1),
+                max: (referenceLineVal + margin).toFixed(1),
+                interval: dynamicInterval
+            };
+
+            myChart.setOption({ 
+                xAxis: { data: timeData }, 
+                yAxis: yAxisConfig, 
+                series: [{ data: targetData }, { data: realData }] 
+            });
+        }, 200);
+
+        window.addEventListener('resize', () => myChart.resize());
+        
+        // ==========================================
+        // 5. 串口建立连接逻辑 (融合指令队列系统)
+        // ==========================================
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        
+        document.getElementById('connectBtn').addEventListener('click', async () => {
+            if (!navigator.serial) {
+                alert("严重错误：当前环境不支持串口通信！");
+                return;
+            }
+
+            try {
+                port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 38400 });
+                
+                document.getElementById('connectBtn').innerText = "设备已连接";
+                document.getElementById('connectBtn').style.backgroundColor = "var(--success-color)";
+                document.getElementById('mainActionBtn').classList.add('active'); 
+                
+                document.getElementById('sys-status').innerText = "DATA_ACQ_ACTIVE";
+                document.getElementById('sys-status').style.color = "var(--success-color)";
+
+                const textEncoder = new TextEncoderStream();
+                textEncoder.readable.pipeTo(port.writable);
+                writer = textEncoder.writable.getWriter();
+
+                // 【核心重构】：唯一的 20Hz 主控循环
+                askInterval = setInterval(async () => {
+                    if (isSendingCmd) return; 
+                    isSendingCmd = true;
+                    
+                    try {
+                        // 【优先执行】: 消费外部丢进来的 UI 交互指令（如切换模式）
+                        while (commandQueue.length > 0) {
+                            let cmd = commandQueue.shift();
+                            await writer.write(cmd);
+                            await sleep(15); 
+                            document.getElementById('sys-queue-status').innerText = `IDLE`;
+                        }
+
+                        // 常规数据拉取
+                        await writer.write("DATADEMAND=2@\r\n");
+                        await sleep(15); 
+                        await writer.write("TC1:PWMDUTY=?@\r\n");
+                        await sleep(15); 
+                        await writer.write("TC1:CURRENT=?@\r\n");
+                        
+                        // 【软件 PID 并入主循环】
+                        if (currentAppMode === 'POWER' && currentTargetPower > 0) {
+                            await sleep(15); 
+                            let currentInstPower = currentVoltage * currentAmpere;
+                            let error = currentTargetPower - currentInstPower;
+                            
+                            let Kp = 0.8; 
+                            currentSoftwareDutyPercent += error * Kp; 
+                            
+                            if(currentSoftwareDutyPercent < 0) currentSoftwareDutyPercent = 0;
+                            if(currentSoftwareDutyPercent > 100) currentSoftwareDutyPercent = 100;
+                            
+                            let hardwareDuty = Math.round((currentSoftwareDutyPercent / 100.0) * 2000000);
+                            await writer.write(`TC1:PWMDUTY=${hardwareDuty}@\r\n`);
+                        }
+                    } catch (e) {
+                    } finally {
+                        isSendingCmd = false; // 严格释放锁
+                    }
+                }, 50); 
+                
+                readSerialData();
+            } catch (err) { 
+                alert("串口拒绝访问，请确认没有其他软件正在占用该串口！"); 
+            }
+        });
+
+        document.getElementById('mainActionBtn').addEventListener('click', () => {
+            if (!writer || currentAppMode !== 'TEMP') return;
+            
+            let tempValueInt = Math.round(currentEnvTemp * 100000);
+            // 通过指令队列安全下发
+            queueCommand(`TC1:TG=${tempValueInt}@\r\n`);
+            queueCommand(`TC1:MODE=2@\r\n`); // 确保单向制热
+            
+            currentTargetTemp = currentEnvTemp; 
+            document.getElementById('val-target-hint').innerText = `目标锁定: ${currentTargetTemp.toFixed(2)} °C`;
+            document.getElementById('val-target-hint').style.color = "var(--text-muted)"; 
+            
+            tempStopwatchStart = null; 
+            isTempBalanced = false;
+        });
+
+        // ==========================================
+        // 6. 数据读取与解析
+        // ==========================================
+        async function readSerialData() {
+            const textDecoder = new TextDecoderStream();
+            port.readable.pipeTo(textDecoder.writable);
+            reader = textDecoder.readable.getReader();
+            let buffer = ""; 
+            try {
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buffer += value;
+                    if (buffer.includes('@')) {
+                        let commands = buffer.split('@');
+                        buffer = commands.pop(); 
+                        for (let cmd of commands) { parseData(cmd); }
+                    }
+                }
+            } catch (error) {} finally { reader.releaseLock(); }
+        }
+
+        function parseData(command) {
+            let tempMatch = command.match(/TC1:\s*TCADJTEMP=([-\d]+)/);
+            if (tempMatch) {
+                let temp = parseFloat(tempMatch[1]) / 100000.0;
+                document.getElementById('val-temp1').innerHTML = `${temp.toFixed(2)} <span class="unit">°C</span>`;
+                document.getElementById('val-temp1-pwr').innerHTML = `${temp.toFixed(2)} <span class="unit">°C</span>`;
+                
+                if(currentAppMode === 'TEMP') checkTempBalance(temp);
+                else checkPowerBalance(temp);
+            }
+            
+            let currMatch = command.match(/TC1:\s*CURRENT=([-\d]+)/);
+            if (currMatch) {
+                currentAmpere = parseFloat(currMatch[1]) / 1000.0;
+                document.getElementById('val-curr').innerHTML = `${currentAmpere.toFixed(2)} <span class="unit-small">A</span>`;
+            }
+            
+            let pwmMatch = command.match(/TC1:\s*PWMDUTY=([-\d]+)/);
+            if (pwmMatch) {
+                let rawValue = parseInt(pwmMatch[1], 10);
+                let actualPwmPercent = (Math.abs(rawValue) / 2000000.0) * 100.0;
+                document.getElementById('val-pwm').innerHTML = `${actualPwmPercent.toFixed(1)} <span class="unit">%</span>`;
+                
+                currentVoltage = 24.0 * (actualPwmPercent / 100.0);
+                document.getElementById('val-volt').innerHTML = `${currentVoltage.toFixed(2)} <span class="unit-small">V</span>`;
+                updateRealPower();
+            }
+        }
+        
+        function updateRealPower() {
+            let instPower = currentVoltage * currentAmpere;
+            document.getElementById('val-inst-power').innerHTML = `瞬时: ${instPower.toFixed(2)} W`;
+            
+            let now = Date.now();
+            tempModePowerHistory.push({ time: now, power: instPower });
+            tempModePowerHistory = tempModePowerHistory.filter(item => now - item.time <= 30000);
+            
+            if (tempModePowerHistory.length > 0 && currentAppMode === 'TEMP') {
+                let sum = tempModePowerHistory.reduce((acc, curr) => acc + curr.power, 0);
+                let rawAvgPower = sum / tempModePowerHistory.length;
+                
+                if(finalDisplayPower === null) finalDisplayPower = rawAvgPower;
+                let currentDamping = isTempBalanced ? 0.05 : 0.15;
+                finalDisplayPower += currentDamping * (rawAvgPower - finalDisplayPower);
+                
+                document.getElementById('val-main-result').innerHTML = `${finalDisplayPower.toFixed(2)} <span class="unit">W</span>`;
+            }
+        }
+
+        // ==========================================
+        // 7. 硬重置判定 (模式A: 恒温测制冷量)
+        // ==========================================
+        function checkTempBalance(currentTc1) {
+            if (currentTargetTemp === null) return;
+            
+            let dashboard = document.getElementById('main-dashboard');
+            let box = document.getElementById('power-card-box');
+            let title = document.getElementById('power-title');
+            let val = document.getElementById('val-main-result'); 
+
+            // 恒温条件：差值 <= 0.1度
+            let diff = Math.abs(currentTc1 - currentTargetTemp);
+            
+            if (diff <= 0.1) {
+                if (tempStopwatchStart === null) tempStopwatchStart = Date.now();
+                
+                let stableSecs = Math.floor((Date.now() - tempStopwatchStart) / 1000);
+                
+                if (stableSecs >= 120) {
+                    isTempBalanced = true; 
+                    dashboard.classList.add('is-balanced'); 
+                    document.getElementById('title-tc2').style.color = "var(--success-color)";
+                    document.getElementById('title-tc1').style.color = "var(--success-color)";
+                    
+                    title.innerText = "数据已进入热力学稳态，制冷量测定完成";
+                    title.style.color = "var(--success-color)";
+                    val.style.color = "var(--success-color)";
+                    box.style.borderColor = "rgba(48, 209, 88, 0.4)";
+                } else {
+                    isTempBalanced = false;
+                    dashboard.classList.remove('is-balanced');
+                    document.getElementById('title-tc2').style.color = "var(--accent-color)";
+                    document.getElementById('title-tc1').style.color = "var(--warning-color)";
+                    
+                    title.innerText = `温度已达标(±0.1°C)，正在确认极值状态... (${stableSecs}s / 120s)`;
+                    title.style.color = "var(--warning-color)";
+                    val.style.color = "var(--warning-color)";
+                    box.style.borderColor = "rgba(255, 159, 10, 0.4)";
+                }
+            } else {
+                tempStopwatchStart = null; 
+                isTempBalanced = false;
+                dashboard.classList.remove('is-balanced');
+                document.getElementById('title-tc2').style.color = "var(--accent-color)";
+                document.getElementById('title-tc1').style.color = "var(--warning-color)";
+                
+                title.innerText = `正在逼近目标温度 (当前温差: ${diff.toFixed(2)}°C)`;
+                title.style.color = "var(--warning-color)";
+                val.style.color = "var(--warning-color)";
+                box.style.borderColor = "rgba(255, 159, 10, 0.4)";
+            }
+        }
+
+        // ==========================================
+        // 8. 硬重置判定 (模式B: 恒功率测压制温差)
+        // ==========================================
+        function checkPowerBalance(currentTc1) {
+            if (currentTargetPower === 0) return;
+            
+            // 正数说明压不住，负数说明低于室温
+            let currentDeltaT = currentTc1 - currentEnvTemp;
+            
+            let box = document.getElementById('power-card-box');
+            let title = document.getElementById('power-title');
+            let val = document.getElementById('val-main-result');
+            
+            if (finalDisplayDeltaT === null) finalDisplayDeltaT = currentDeltaT;
+            let damping = isPowerBalanced ? 0.05 : 0.15; 
+            finalDisplayDeltaT += damping * (currentDeltaT - finalDisplayDeltaT);
+            
+            let signPrefix = finalDisplayDeltaT > 0 ? "+" : "";
+            let dataColor = finalDisplayDeltaT > 0 ? "var(--danger-color)" : "var(--cold-color)";
+
+            // 追踪波动 <= 0.15度，保持 60秒
+            if (pwrStopwatchStart === null) {
+                pwrStopwatchStart = Date.now();
+                pwrMinDeltaT = currentDeltaT;
+                pwrMaxDeltaT = currentDeltaT;
+            } else {
+                pwrMinDeltaT = Math.min(pwrMinDeltaT, currentDeltaT);
+                pwrMaxDeltaT = Math.max(pwrMaxDeltaT, currentDeltaT);
+                let fluctuation = pwrMaxDeltaT - pwrMinDeltaT;
+                
+                // 波动超过 0.15 度，砸碎秒表
+                if (fluctuation > 0.15) {
+                    pwrStopwatchStart = Date.now();
+                    pwrMinDeltaT = currentDeltaT;
+                    pwrMaxDeltaT = currentDeltaT;
+                    isPowerBalanced = false;
+                }
+            }
+
+            let stableSecs = Math.floor((Date.now() - pwrStopwatchStart) / 1000);
+            let displayFluctuation = (pwrMaxDeltaT - pwrMinDeltaT).toFixed(2);
+
+            if (stableSecs >= 60) { 
+                isPowerBalanced = true;
+                title.innerText = "系统已达热力学极值，负载与环境温差测定完成";
+                title.style.color = "var(--text-main)"; 
+                val.style.color = dataColor; 
+                val.innerHTML = `${signPrefix}${finalDisplayDeltaT.toFixed(2)} <span class=\"unit\" style=\"color: ${dataColor}\">°C</span>`;
+                
+                box.style.borderColor = dataColor;
+                box.style.background = finalDisplayDeltaT > 0 
+                                       ? "linear-gradient(145deg, rgba(255, 69, 58, 0.15) 0%, rgba(0,0,0,0) 100%)"
+                                       : "linear-gradient(145deg, rgba(50, 173, 230, 0.15) 0%, rgba(0,0,0,0) 100%)";
+            } else {
+                isPowerBalanced = false;
+                title.innerText = `确认极限温差中 (最高低波动: ${displayFluctuation}°C | 倒计时: ${stableSecs}s / 60s)`;
+                title.style.color = "var(--warning-color)";
+                val.style.color = "var(--warning-color)";
+                val.innerHTML = `${signPrefix}${finalDisplayDeltaT.toFixed(2)} <span class=\"unit\">°C</span>`;
+                
+                box.style.borderColor = "rgba(255, 159, 10, 0.4)";
+                box.style.background = "linear-gradient(145deg, rgba(255, 159, 10, 0.06) 0%, rgba(0,0,0,0) 100%)";
+            }
+        }
+    </script>
+</body>
+</html>
